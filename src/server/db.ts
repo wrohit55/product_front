@@ -1,11 +1,13 @@
 import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
+import { mkdirSync } from "node:fs";
 
 const globalForDb = globalThis as unknown as { __db?: DatabaseSync };
 
 function open(): DatabaseSync {
-  const file = path.join(process.cwd(), "data", "portfolio.db");
-  const db = new DatabaseSync(file);
+  const dir = path.join(process.cwd(), "data");
+  mkdirSync(dir, { recursive: true }); // SQLite won't create the folder itself (fresh clones, CI builds)
+  const db = new DatabaseSync(path.join(dir, "portfolio.db"));
   db.exec(`
     PRAGMA journal_mode = WAL;
     CREATE TABLE IF NOT EXISTS users (
