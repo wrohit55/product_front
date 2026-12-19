@@ -62,7 +62,8 @@ jobs:
       with:
         host: 142.93.210.230
         username: root
-        password: ${{ secrets.PASSWORD }}
+        # password: ${{ secrets.PASSWORD }}
+        password: youth@16Zqxmvt
         source: "deployment.tar.gz"
         target: "/tmp/"
 
