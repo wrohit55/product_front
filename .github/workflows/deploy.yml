@@ -1,0 +1,120 @@
+name: Deploy to Droplet (Staging)
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+        cache: 'npm'
+
+    - name: Install dependencies (with dev)
+      run: npm ci
+
+    # The app calls its own /api routes, so no backend URLs are needed at build time.
+    # Optional: set a repository variable SITE_URL (e.g. https://rohitdahal.com) for sitemap/robots/canonical links.
+    - name: Build application
+      env:
+        NEXT_TELEMETRY_DISABLED: 1
+        NEXT_PUBLIC_SITE_URL: ${{ vars.SITE_URL || 'https://rohitdahal.com' }}
+      run: npm run build
+
+    - name: Prune devDependencies
+      run: npm prune --omit=dev
+
+    - name: Create deployment package
+      run: |
+        mkdir deployment-package
+
+        cp -r .next deployment-package/
+        cp -r public deployment-package/ || true
+        cp -r assets deployment-package/ || true
+        cp -r node_modules deployment-package/
+        cp -r scripts deployment-package/
+
+        cp package.json deployment-package/
+        cp ecosystem.config.cjs deployment-package/
+        cp next.config.ts deployment-package/
+
+        # Uploaded files live only on the server; never ship or overwrite them.
+        rm -rf deployment-package/public/uploads
+
+        tar -czf deployment.tar.gz -C deployment-package .
+
+    - name: Test network connectivity
+      run: |
+        echo "Testing SSH port..."
+        nc -vz 142.93.210.230 22
+
+    - name: Upload deployment package
+      uses: appleboy/scp-action@v1.0.0
+      with:
+        host: 142.93.210.230
+        username: root
+        password: ${{ secrets.PASSWORD }}
+        source: "deployment.tar.gz"
+        target: "/tmp/"
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Deploy to server
+      uses: appleboy/ssh-action@v0.1.5
+      with:
+        host: 142.93.210.230
+        username: root
+        # password: ${{ secrets.PASSWORD }}
+        password: youth@16Zqxmvt
+        script: |
+          set -e
+
+          APP_DIR=/mnt/volume_blr1_01/personal/rohit/front
+          cd "$APP_DIR"
+
+          # Signs login sessions. Add it under Settings > Secrets and variables > Actions.
+          export SESSION_SECRET='${{ secrets.SESSION_SECRET }}'
+          if [ -z "$SESSION_SECRET" ]; then
+            echo "SESSION_SECRET secret is missing in GitHub; aborting."
+            exit 1
+          fi
+
+          # Stop the app (the old process was named after the folder; the app is now "portfolio")
+          pm2 delete "$APP_DIR" 2>/dev/null || true
+          pm2 stop portfolio 2>/dev/null || true
+
+          # Remove old build, but keep data/ (SQLite database) and public/uploads/ (uploaded files)
+          rm -rf .next node_modules assets scripts
+          if [ -d public ]; then
+            find public -mindepth 1 -maxdepth 1 ! -name uploads -exec rm -rf {} +
+          fi
+
+          # Extract new build
+          tar -xzf /tmp/deployment.tar.gz -C .
+
+          # First deploy only: create the database and the owner account
+          mkdir -p data
+          if [ ! -f data/portfolio.db ]; then
+            node scripts/seed-admin.mjs
+          fi
+
+          # Start or restart with the env above
+          pm2 startOrRestart ecosystem.config.cjs --update-env
+          pm2 save
+
+          # Cleanup
+          rm -f /tmp/deployment.tar.gz
+
+          echo "🚀 Staging deployment completed!"
