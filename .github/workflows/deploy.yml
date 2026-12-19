@@ -27,7 +27,7 @@ jobs:
     - name: Build application
       env:
         NEXT_TELEMETRY_DISABLED: 1
-        NEXT_PUBLIC_SITE_URL: ${{ vars.SITE_URL || 'https://rohitdahal.com' }}
+        NEXT_PUBLIC_SITE_URL: ${{ vars.SITE_URL || 'https://rohitdahal99.com.np' }}
       run: npm run build
 
     - name: Prune devDependencies
@@ -85,10 +85,10 @@ jobs:
           APP_DIR=/mnt/volume_blr1_01/personal/rohit/front
           cd "$APP_DIR"
 
-          # Signs login sessions. Add it under Settings > Secrets and variables > Actions.
-          export SESSION_SECRET='${{ secrets.SESSION_SECRET }}'
+          # Signs login sessions. Changing it logs everyone out.
+          export SESSION_SECRET='f62f396db6cd80d0fb8f5f4f767957e68ffb5b44e1d0535abb57fb9248f51c9c'
           if [ -z "$SESSION_SECRET" ]; then
-            echo "SESSION_SECRET secret is missing in GitHub; aborting."
+            echo "SESSION_SECRET is empty in deploy.yml; aborting."
             exit 1
           fi
 
