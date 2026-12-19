@@ -9,9 +9,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { FileText, Film, FolderKanban, Globe, LayoutDashboard, LogOut, Newspaper, Search, Trash2, Upload } from "lucide-react";
+import { FileText, Film, FolderKanban, Globe, KeyRound, LayoutDashboard, LogOut, Newspaper, Search, Trash2, Upload } from "lucide-react";
 import { UploadForm } from "./upload-form";
 import { ReelsManager } from "./reels-manager";
 import { PostsManager } from "./posts-manager";
@@ -49,6 +50,7 @@ export function DashboardClient({ username }: { username: string }) {
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
   const [managing, setManaging] = useState<Row | null>(null);
+  const [changingPassword, setChangingPassword] = useState(false);
 
   const load = useCallback(async () => {
     const res = await fetch("/api/dashboard/projects", { cache: "no-store" });
@@ -125,9 +127,14 @@ export function DashboardClient({ username }: { username: string }) {
               <p className="truncate text-sm font-semibold">{username}</p>
               <p className="text-xs text-muted-foreground">Owner</p>
             </div>
-            <button onClick={logout} aria-label="Log out" className="rounded-md p-1.5 text-muted-foreground hover:bg-background hover:text-foreground">
-              <LogOut className="size-4" />
-            </button>
+            <div className="flex shrink-0 gap-1">
+              <button onClick={() => setChangingPassword(true)} aria-label="Change password" title="Change password" className="rounded-md p-1.5 text-muted-foreground hover:bg-background hover:text-foreground">
+                <KeyRound className="size-4" />
+              </button>
+              <button onClick={logout} aria-label="Log out" title="Log out" className="rounded-md p-1.5 text-muted-foreground hover:bg-background hover:text-foreground">
+                <LogOut className="size-4" />
+              </button>
+            </div>
           </div>
         </div>
       </aside>
@@ -142,6 +149,7 @@ export function DashboardClient({ username }: { username: string }) {
           <div className="flex items-center gap-2">
             <div className="flex gap-2 md:hidden">
               <Link href="/" className={buttonVariants({ variant: "outline", size: "sm" })}>View site</Link>
+              <button onClick={() => setChangingPassword(true)} className={buttonVariants({ variant: "outline", size: "sm" })}>Password</button>
               <button onClick={logout} className={buttonVariants({ variant: "outline", size: "sm" })}>Log out</button>
             </div>
           </div>
@@ -228,6 +236,7 @@ export function DashboardClient({ username }: { username: string }) {
 
       {/* Look the project up in the latest rows so counts refresh after an upload. */}
       <ManageFilesDialog project={managing ? rows.find((r) => r.id === managing.id) ?? managing : null} onClose={() => setManaging(null)} onSaved={load} />
+      <ChangePasswordDialog open={changingPassword} onClose={() => setChangingPassword(false)} />
     </div>
   );
 }
@@ -363,6 +372,80 @@ function ManageFilesDialog({
           onPick={addReels}
         />
         <FileField label="Portfolio file (PDF or image)" status={project?.portfolio_file ? "Attached" : "Not added"} accept="application/pdf,image/*" busy={busy === "portfolio_file"} onPick={(f) => attach("portfolio_file", f)} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ChangePasswordDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [confirmNext, setConfirmNext] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+
+  function close() {
+    setCurrent("");
+    setNext("");
+    setConfirmNext("");
+    setError(null);
+    setDone(false);
+    onClose();
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (next.length < 8) return setError("New password must be at least 8 characters.");
+    if (next !== confirmNext) return setError("The new passwords don’t match.");
+    setBusy(true);
+    try {
+      const res = await fetch("/api/auth/password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ current_password: current, new_password: next }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) setError(body.detail ?? "Could not change the password.");
+      else setDone(true);
+    } catch {
+      setError("Could not reach the server.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && close()}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>Change password</DialogTitle>
+          <DialogDescription>Use at least 8 characters.</DialogDescription>
+        </DialogHeader>
+        {done ? (
+          <div className="space-y-4">
+            <p className="text-sm text-emerald-600">Password changed. Use the new one next time you log in.</p>
+            <Button className="w-full" onClick={close}>Done</Button>
+          </div>
+        ) : (
+          <form onSubmit={submit} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="current-password">Current password</Label>
+              <PasswordInput id="current-password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="new-password">New password</Label>
+              <PasswordInput id="new-password" autoComplete="new-password" required minLength={8} value={next} onChange={(e) => setNext(e.target.value)} />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="confirm-password">Confirm new password</Label>
+              <PasswordInput id="confirm-password" autoComplete="new-password" required minLength={8} value={confirmNext} onChange={(e) => setConfirmNext(e.target.value)} />
+            </div>
+            {error && <p className="text-sm text-destructive">{error}</p>}
+            <Button type="submit" className="w-full" disabled={busy}>{busy ? "Saving…" : "Change password"}</Button>
+          </form>
+        )}
       </DialogContent>
     </Dialog>
   );
